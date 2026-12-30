@@ -1,10 +1,15 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export async function getDashboardContext() {
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
-  if (!claimsData?.claims.sub) redirect("/login");
+export async function getDashboardContext(
+  existingClient?: Awaited<ReturnType<typeof createClient>>,
+  alreadyAuthenticated = false,
+) {
+  const supabase = existingClient ?? await createClient();
+  if (!alreadyAuthenticated) {
+    const { data: claimsData } = await supabase.auth.getClaims();
+    if (!claimsData?.claims.sub) redirect("/login");
+  }
   const { data: membership } = await supabase
     .from("organization_members")
     .select("organization_id, role, organizations(name)")

@@ -10,7 +10,7 @@ export default async function Home() {
   if (!claimsData?.claims.sub) {
     return <main className="min-h-screen bg-[#f5f7fb] px-5 py-12 text-slate-950"><div className="mx-auto max-w-lg rounded-3xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-xs font-bold tracking-[0.2em] text-blue-700">A&amp;S TRANSPORT</p><h1 className="mt-3 text-3xl font-bold">Transport ledger</h1><p className="mt-2 text-slate-600">Record each trip and prepare payment statements with confidence.</p><div className="mt-6 grid gap-3 sm:grid-cols-2"><Link className="rounded-xl bg-blue-700 px-4 py-3 text-center text-sm font-semibold text-white" href="/login">Sign in</Link><Link className="rounded-xl border border-slate-300 px-4 py-3 text-center text-sm font-semibold" href="/signup">Create owner account</Link></div></div></main>;
   }
-  const { supabase: db, membership, organizationName, organizationId } = await getDashboardContext();
+  const { supabase: db, membership, organizationName, organizationId } = await getDashboardContext(supabase, true);
   const [{ count: tripCount }, { count: openCount }, { count: vehicleCount }, { data: trips }, { data: statements }] = await Promise.all([
     db.from("trips").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
     db.from("trips").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).is("payment_statement_id", null),
