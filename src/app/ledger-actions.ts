@@ -127,3 +127,25 @@ export async function deleteTrip(formData: FormData) {
   if (error) throw new Error("The trip could not be deleted. It may be included in a payment statement.");
   refresh();
 }
+
+export async function createPaymentStatement(formData: FormData) {
+  const paymentDate = readText(formData, "paymentDate");
+  const paymentReference = readText(formData, "paymentReference");
+  const note = readText(formData, "note");
+  const tripIds = formData.getAll("tripIds").filter((value): value is string => typeof value === "string");
+
+  if (!paymentDate) throw new Error("Choose a payment date.");
+  if (tripIds.length === 0) throw new Error("Select at least one unassigned trip.");
+  if (new Set(tripIds).size !== tripIds.length) throw new Error("A trip was selected more than once.");
+
+  const { supabase } = await requireManager();
+  const { error } = await supabase.rpc("create_payment_statement", {
+    statement_payment_date: paymentDate,
+    statement_payment_reference: paymentReference,
+    statement_note: note,
+    trip_ids: tripIds,
+  });
+
+  if (error) throw new Error("The payment statement could not be created. Check that the selected trips are still available.");
+  refresh();
+}

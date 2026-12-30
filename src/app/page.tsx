@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { signOut } from "@/app/auth-actions";
-import { addTransporter, addVehicle, createTrip, deleteTrip } from "@/app/ledger-actions";
+import { addTransporter, addVehicle, createPaymentStatement, createTrip, deleteTrip } from "@/app/ledger-actions";
 import { createClient } from "@/lib/supabase/server";
 
 function formatMoney(value: number | string | null) {
@@ -63,7 +63,7 @@ export default async function Home() {
   const organizationName = membership.organizations[0]?.name ?? "TRANSPORT LEDGER";
   const isManager = membership.role === "owner" || membership.role === "admin";
   const organizationId = membership.organization_id;
-  const [{ data: vehicles }, { data: transporters }, { data: trips }] = await Promise.all([
+  const [{ data: vehicles }, { data: transporters }, { data: trips }, { data: unassignedTrips }, { data: statements }] = await Promise.all([
     supabase.from("vehicles").select("id, vehicle_number").eq("organization_id", organizationId).order("vehicle_number"),
     supabase.from("transporters").select("id, name").eq("organization_id", organizationId).order("name"),
     supabase
@@ -72,6 +72,18 @@ export default async function Home() {
       .eq("organization_id", organizationId)
       .order("trip_date", { ascending: false })
       .limit(8),
+    supabase
+      .from("trips")
+      .select("id, trip_date, lr_number, route, amount, balance, vehicles(vehicle_number), transporters(name)")
+      .eq("organization_id", organizationId)
+      .is("payment_statement_id", null)
+      .order("trip_date", { ascending: false }),
+    supabase
+      .from("payment_statements")
+      .select("id, payment_date, payment_reference, note, trips(id, amount, balance, lr_number)")
+      .eq("organization_id", organizationId)
+      .order("payment_date", { ascending: false })
+      .limit(10),
   ]);
 
   return (
@@ -144,6 +156,39 @@ export default async function Home() {
           <h2 className="text-lg font-semibold">Recent trips</h2>
           {trips?.length ? <ul className="mt-3 divide-y divide-slate-100">{trips.map((trip) => <li key={trip.id} className="py-3 text-sm"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{trip.lr_number} · {trip.vehicles[0]?.vehicle_number}</p><p className="mt-1 text-slate-600">{trip.trip_date} · {trip.route} · {trip.transporters[0]?.name}</p></div><div className="text-right"><p className="font-semibold">{formatMoney(trip.amount)}</p><p className="mt-1 text-slate-600">Bal. {formatMoney(trip.balance)}</p><form action={deleteTrip} className="mt-2"><input type="hidden" name="tripId" value={trip.id} /><button className="text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-2" aria-label={`Delete trip ${trip.lr_number}`} formAction={deleteTrip} formNoValidate>Delete</button></form></div></div></li>)}</ul> : <p className="mt-3 text-sm text-slate-600">No trips recorded yet.</p>}
         </section>
+
+        {isManager ? (
+          <section aria-label="Payment statements" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-semibold">Payment statements</h2>
+            <p className="mt-1 text-sm text-slate-600">Group unpaid trips into a dated payment record.</p>
+            {unassignedTrips?.length ? (
+              <form action={createPaymentStatement} className="mt-4 space-y-4">
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-semibold">Unassigned trips</legend>
+                  <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3">
+                    {unassignedTrips.map((trip) => (
+                      <label key={trip.id} className="flex cursor-pointer items-start gap-3 rounded-lg p-2 text-sm hover:bg-slate-50">
+                        <input className="mt-1 size-4 accent-blue-700" type="checkbox" name="tripIds" value={trip.id} />
+                        <span className="min-w-0 flex-1"><span className="block font-semibold">{trip.lr_number} · {trip.vehicles[0]?.vehicle_number}</span><span className="mt-0.5 block text-slate-600">{trip.trip_date} · {trip.route} · {trip.transporters[0]?.name}</span></span>
+                        <span className="shrink-0 text-right font-semibold">{formatMoney(trip.balance)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="block space-y-1 text-sm font-medium"><span>Payment date</span><input className="w-full rounded-xl border border-slate-300 px-3 py-2.5" name="paymentDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
+                <label className="block space-y-1 text-sm font-medium"><span>Payment reference <span className="font-normal text-slate-500">(optional)</span></span><input className="w-full rounded-xl border border-slate-300 px-3 py-2.5" name="paymentReference" placeholder="Bank reference or cheque number" /></label>
+                <label className="block space-y-1 text-sm font-medium"><span>Note <span className="font-normal text-slate-500">(optional)</span></span><textarea className="w-full rounded-xl border border-slate-300 px-3 py-2.5" name="note" rows={2} placeholder="Additional payment details" /></label>
+                <button className="w-full rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-800">Create payment statement</button>
+              </form>
+            ) : <p className="mt-3 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">All trips are assigned to payment statements.</p>}
+            <h3 className="mt-6 border-t border-slate-100 pt-4 font-semibold">Previous statements</h3>
+            {statements?.length ? <ul className="mt-2 divide-y divide-slate-100">{statements.map((statement) => {
+              const statementTrips = statement.trips ?? [];
+              const total = statementTrips.reduce((sum, trip) => sum + Number(trip.balance ?? 0), 0);
+              return <li key={statement.id} className="py-3 text-sm"><div className="flex justify-between gap-3"><div><p className="font-semibold">{statement.payment_reference || "Payment"} · {statement.payment_date}</p><p className="mt-1 text-slate-600">{statementTrips.length} {statementTrips.length === 1 ? "trip" : "trips"}{statement.note ? ` · ${statement.note}` : ""}</p><p className="mt-1 text-slate-600">{statementTrips.map((trip) => trip.lr_number).join(", ")}</p></div><p className="shrink-0 font-semibold">{formatMoney(total)}</p></div></li>;
+            })}</ul> : <p className="mt-2 text-sm text-slate-600">No payment statements yet.</p>}
+          </section>
+        ) : null}
       </div>
     </main>
   );
