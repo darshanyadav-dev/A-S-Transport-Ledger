@@ -1,13 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
-
-function withMessage(message: string) {
-  return `/?message=${encodeURIComponent(message)}`;
-}
 
 function readText(formData: FormData, field: string) {
   const value = formData.get(field);
@@ -43,14 +39,14 @@ async function getMembership() {
 async function requireManager() {
   const context = await getMembership();
   if (context.membership.role !== "owner" && context.membership.role !== "admin") {
-    redirect(withMessage("Only an owner or admin can manage reference data."));
+    throw new Error("Only an owner or admin can manage reference data.");
   }
   return context;
 }
 
 export async function addVehicle(formData: FormData) {
   const vehicleNumber = readText(formData, "vehicleNumber").toUpperCase();
-  if (!vehicleNumber) redirect(withMessage("Enter a vehicle number."));
+  if (!vehicleNumber) throw new Error("Enter a vehicle number.");
 
   const { supabase, membership } = await requireManager();
   const { error } = await supabase.from("vehicles").insert({
@@ -58,13 +54,13 @@ export async function addVehicle(formData: FormData) {
     vehicle_number: vehicleNumber,
   });
 
-  if (error) redirect(withMessage("That vehicle could not be saved. It may already exist."));
-  revalidatePath("/");
+  if (error) throw new Error("That vehicle could not be saved. It may already exist.");
+  refresh();
 }
 
 export async function addTransporter(formData: FormData) {
   const name = readText(formData, "transporterName");
-  if (!name) redirect(withMessage("Enter a transporter name."));
+  if (!name) throw new Error("Enter a transporter name.");
 
   const { supabase, membership } = await requireManager();
   const { error } = await supabase.from("transporters").insert({
@@ -72,8 +68,8 @@ export async function addTransporter(formData: FormData) {
     name,
   });
 
-  if (error) redirect(withMessage("That transporter could not be saved. It may already exist."));
-  revalidatePath("/");
+  if (error) throw new Error("That transporter could not be saved. It may already exist.");
+  refresh();
 }
 
 export async function createTrip(formData: FormData) {
@@ -94,7 +90,7 @@ export async function createTrip(formData: FormData) {
     weight === null || rate === null || cash === null || diesel === null ||
     tollTax === null || unloadCharge === null
   ) {
-    redirect(withMessage("Complete the required trip details with valid amounts."));
+    throw new Error("Complete the required trip details with valid amounts.");
   }
 
   const { supabase, membership } = await getMembership();
@@ -113,6 +109,21 @@ export async function createTrip(formData: FormData) {
     unload_charge: unloadCharge,
   });
 
-  if (error) redirect(withMessage("The trip could not be saved. Check the selected vehicle and transporter."));
-  revalidatePath("/");
+  if (error) throw new Error("The trip could not be saved. Check the selected vehicle and transporter.");
+  refresh();
+}
+
+export async function deleteTrip(formData: FormData) {
+  const tripId = readText(formData, "tripId");
+  if (!tripId) throw new Error("Select a trip to delete.");
+
+  const { supabase, membership } = await getMembership();
+  const { error } = await supabase
+    .from("trips")
+    .delete()
+    .eq("id", tripId)
+    .eq("organization_id", membership.organization_id);
+
+  if (error) throw new Error("The trip could not be deleted. It may be included in a payment statement.");
+  refresh();
 }

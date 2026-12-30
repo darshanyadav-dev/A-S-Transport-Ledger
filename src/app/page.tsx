@@ -2,12 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { signOut } from "@/app/auth-actions";
-import { addTransporter, addVehicle, createTrip } from "@/app/ledger-actions";
+import { addTransporter, addVehicle, createTrip, deleteTrip } from "@/app/ledger-actions";
 import { createClient } from "@/lib/supabase/server";
-
-type HomeProps = {
-  searchParams: Promise<{ message?: string }>;
-};
 
 function formatMoney(value: number | string | null) {
   return new Intl.NumberFormat("en-IN", {
@@ -17,8 +13,7 @@ function formatMoney(value: number | string | null) {
   }).format(Number(value ?? 0));
 }
 
-export default async function Home({ searchParams }: HomeProps) {
-  const { message } = await searchParams;
+export default async function Home() {
   const supabase = await createClient();
   const { data: claimsData } = await supabase.auth.getClaims();
 
@@ -99,8 +94,6 @@ export default async function Home({ searchParams }: HomeProps) {
           </form>
         </header>
 
-        {message ? <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900" role="status">{message}</p> : null}
-
         {isManager ? (
           <section aria-label="Reference data" className="grid gap-3 sm:grid-cols-2">
             <form action={addVehicle} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -149,7 +142,7 @@ export default async function Home({ searchParams }: HomeProps) {
 
         <section aria-label="Recent trips" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-semibold">Recent trips</h2>
-          {trips?.length ? <ul className="mt-3 divide-y divide-slate-100">{trips.map((trip) => <li key={trip.id} className="py-3 text-sm"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{trip.lr_number} · {trip.vehicles[0]?.vehicle_number}</p><p className="mt-1 text-slate-600">{trip.trip_date} · {trip.route} · {trip.transporters[0]?.name}</p></div><div className="text-right"><p className="font-semibold">{formatMoney(trip.amount)}</p><p className="mt-1 text-slate-600">Bal. {formatMoney(trip.balance)}</p></div></div></li>)}</ul> : <p className="mt-3 text-sm text-slate-600">No trips recorded yet.</p>}
+          {trips?.length ? <ul className="mt-3 divide-y divide-slate-100">{trips.map((trip) => <li key={trip.id} className="py-3 text-sm"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{trip.lr_number} · {trip.vehicles[0]?.vehicle_number}</p><p className="mt-1 text-slate-600">{trip.trip_date} · {trip.route} · {trip.transporters[0]?.name}</p></div><div className="text-right"><p className="font-semibold">{formatMoney(trip.amount)}</p><p className="mt-1 text-slate-600">Bal. {formatMoney(trip.balance)}</p><form action={deleteTrip} className="mt-2"><input type="hidden" name="tripId" value={trip.id} /><button className="text-xs font-semibold text-red-700 underline decoration-red-300 underline-offset-2" aria-label={`Delete trip ${trip.lr_number}`} formAction={deleteTrip} formNoValidate>Delete</button></form></div></div></li>)}</ul> : <p className="mt-3 text-sm text-slate-600">No trips recorded yet.</p>}
         </section>
       </div>
     </main>
